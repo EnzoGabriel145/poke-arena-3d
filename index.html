@@ -25,7 +25,10 @@
   .enemy .types{margin-left:0;margin-right:auto}
   .ticon{font-size:9px;font-weight:900;padding:2px 6px;border-radius:20px;color:#10131c;text-shadow:0 1px 0 rgba(255,255,255,.35)}
   .hpbar{height:11px;background:#22293d;border:1px solid rgba(255,255,255,.35);border-radius:7px;overflow:hidden;margin-top:5px;position:relative}
-  .hpfill{height:100%;width:100%;background:linear-gradient(180deg,#7CFC9A,#22c55e);transition:width .25s ease,background .3s}
+  .hpghost{position:absolute;top:0;left:0;height:100%;width:100%;background:rgba(255,255,255,.8);transition:width .95s ease .35s}
+  .hpfill{height:100%;width:100%;background:linear-gradient(180deg,#7CFC9A,#22c55e);transition:width .25s ease,background .3s;position:relative;z-index:1}
+  @keyframes plateHit{0%{transform:translateX(0)}25%{transform:translateX(-4px)}55%{transform:translateX(4px)}80%{transform:translateX(-2px)}100%{transform:translateX(0)}}
+  .plate.hit{animation:plateHit .32s ease}
   .hpnum{font-size:10px;font-weight:700;color:#cbd5e1;margin-top:2px}
   .ultbar{height:6px;background:#22293d;border-radius:4px;overflow:hidden;margin-top:4px;border:1px solid rgba(255,255,255,.2)}
   .ultfill{height:100%;width:0%;background:linear-gradient(90deg,#f59e0b,#fde047);transition:width .2s}
@@ -236,17 +239,17 @@
 
 <!-- HUD -->
 <div id="hud" class="hidden">
-  <div class="side"><div class="plate">
+  <div class="side"><div class="plate" id="pPlate">
     <div class="pname"><span id="pName">—</span><span class="lv">Nv 100</span><span class="types" id="pTypes"></span></div>
-    <div class="hpbar"><div class="hpfill" id="pHpFill"></div></div>
+    <div class="hpbar"><div class="hpghost" id="pHpGhost"></div><div class="hpfill" id="pHpFill"></div></div>
     <div class="hpnum" id="pHpNum"></div>
     <div class="ultbar"><div class="ultfill" id="pUltFill"></div></div>
     <div class="statusline" id="pStatus"></div>
   </div></div>
   <div id="timerBox"><div id="timer">3:00</div><small>VS</small></div>
-  <div class="side enemy"><div class="plate">
+  <div class="side enemy"><div class="plate" id="ePlate">
     <div class="pname"><span id="eName">—</span><span class="lv">Nv 100</span><span class="types" id="eTypes"></span></div>
-    <div class="hpbar"><div class="hpfill" id="eHpFill"></div></div>
+    <div class="hpbar"><div class="hpghost" id="eHpGhost"></div><div class="hpfill" id="eHpFill"></div></div>
     <div class="hpnum" id="eHpNum"></div>
     <div class="ultbar"><div class="ultfill" id="eUltFill"></div></div>
     <div class="statusline" id="eStatus"></div>
@@ -486,7 +489,7 @@ const FX_TEXT = {burn:'🔥 pode queimar (30%)', poison:'☠️ pode envenenar (
 function makeTurnMove(p, m, idx){
   const power = m.d||0;
   const category = (m.mode==='melee'||m.mode==='dash') ? 'Físico' : (m.mode==='heal'||m.mode==='buff') ? 'Status' : 'Especial';
-  const accuracy = m.mode==='beam'?90 : m.mode==='nova'?85 : (m.mode==='melee'||m.mode==='dash')?100 : 95;
+  const accuracy = 95;
   const pp = (m.mode==='heal'||m.mode==='buff')?10 : power>=85?5 : power>=60?10 : 15;
   const priority = m.mode==='dash'?1:0;
   const fxChance = !m.fx?0 : m.fx==='burn'?.3 : m.fx==='poison'?.5 : m.fx==='stun'?.3 : 1;
@@ -782,7 +785,7 @@ function updateProjectiles(dt){
     p.mesh.position.addScaledVector(p.vel,dt);
     if(Math.random()<.7) burst(p.mesh.position, p.mesh.material.color.getHex(), 2, .7, .3, .4);
     let hit=false;
-    if(dist < 1.15+p.tgt.data.size*0.32) hit=true;
+    if(dist < 1.55+p.tgt.data.size*0.42) hit=true;
     if(p.life<=0){ burst(p.mesh.position,0xbbbbbb,6,2,.3,1); }
     if(hit && p.life>0){
       applyDamage(p.src,p.tgt,p.dmg,p);
@@ -805,13 +808,15 @@ function spawnBeam(a,b,color,radius=0.16,isUlt=false){
   mesh.position.copy(a).addScaledVector(dir,0.5);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
   scene.add(mesh);
-  beams.push({mesh,t:0,life:isUlt?.4:.22});
-  if(isUlt){ const m2=mesh.clone(); m2.material=mat.clone(); m2.scale.set(2.2,1,2.2); scene.add(m2); beams.push({mesh:m2,t:0,life:.3}); }
+  beams.push({mesh,t:0,life:isUlt?.4:.22,base:1});
+  if(isUlt){ const m2=mesh.clone(); m2.material=mat.clone(); m2.scale.set(2.2,1,2.2); scene.add(m2); beams.push({mesh:m2,t:0,life:.3,base:2.2}); }
 }
 function updateBeams(dt){
   for(let i=beams.length-1;i>=0;i--){
     const b=beams[i]; b.t+=dt;
     b.mesh.material.opacity=Math.max(0,.9*(1-b.t/b.life));
+    const fl=(b.base||1)*(0.82+Math.random()*0.45);
+    b.mesh.scale.x=fl; b.mesh.scale.z=fl;
     if(b.t>=b.life){ scene.remove(b.mesh); b.mesh.geometry.dispose(); beams.splice(i,1); }
   }
 }
@@ -900,10 +905,17 @@ function updateAim(dt){
     const dist=Math.hypot(off.x,off.z);
     if(dist>20){ off.multiplyScalar(20/dist); aimPoint.copy(P.group.position).add(off); }
     else if(dist<1.8 && dist>0.001){ off.multiplyScalar(1.8/dist); aimPoint.copy(P.group.position).add(off); }
+    /* ajuda magnética: retícula perto do rival cola nele */
+    const md=Math.hypot(aimPoint.x-E.group.position.x, aimPoint.z-E.group.position.z);
+    if(md<3.8) aimPoint.lerp(E.group.position, Math.min(1,dt*7));
   }
   reticle.position.set(aimPoint.x,0.08,aimPoint.z);
-  const foeNear=Math.hypot(aimPoint.x-E.group.position.x,aimPoint.z-E.group.position.z) < 1.5+E.data.size*0.34;
+  const foeNear=Math.hypot(aimPoint.x-E.group.position.x,aimPoint.z-E.group.position.z) < 1.9+E.data.size*0.4;
   const col=foeNear?0x4ade80:0xfde047;
+  /* colchetes da retícula fecham quando trava no rival */
+  const tickTarget=foeNear?0.7:1.08, tickCur=reticle.userData.ticks.scale.x;
+  const tickNew=tickCur+(tickTarget-tickCur)*Math.min(1,dt*10);
+  reticle.userData.ticks.scale.set(tickNew,1,tickNew);
   reticle.userData.ringMat.color.setHex(col);
   reticle.userData.dot.material.color.setHex(col);
   reticle.userData.pillar.material.color.setHex(col);
@@ -1365,12 +1377,12 @@ function newFighterState(data,isPlayer,label){
     buffAtkT:0, buffSpdT:0, shieldHp:0, shieldT:0,
     dots:[], regenOn:data.key==='venusaur',
     bobPhase:Math.random()*6, runPhase:Math.random()*6, yaw:0,
-    animT:0, animDur:.35, animKind:'', rollT:0, rollDur:.3, rollAxis:'x', rollSign:1, spinT:0,
+    animT:0, animDur:.35, animKind:'', rollT:0, rollDur:.3, rollAxis:'x', rollSign:1, spinT:0, morphT:0,
     ai:{think:1.1,strafe:1,strafeT:0,dodgeCd:0}
   };
 }
 let P=null, E=null, battleState='select'; /* select | count | fight | end */
-let shake=0, elapsed=0, timeLeft=180, lastWinner=null;
+let shake=0, elapsed=0, timeLeft=180, lastWinner=null, fovKick=0;
 var turnActive=false; /* declarada cedo: a câmera roda antes do bloco de turnos */
 
 function centerOf(f){ const v=f.group.position.clone(); v.y+=f.data.size*0.95; return v; }
@@ -1448,6 +1460,7 @@ function applyDamage(src,tgt,base,moveInfo){
   }
   tgt.hp-=dmg;
   tgt.hitT=0.22; tgt.buoy=1;
+  flashPlate(tgt.isPlayer?'pPlate':'ePlate');
   gainUlt(src, dmg*0.16); gainUlt(tgt, dmg*0.10);
   /* knockback */
   if(moveInfo && moveInfo.knock !== false){
@@ -1483,7 +1496,11 @@ function tryUseMove(f, idx){
   if(!f.alive || battleState!=='fight') return false;
   const foe = f===P?E:P;
   const mv = f.data.moves[idx];
-  if(!mv || f.cooldowns[idx]>0) return false;
+  if(!mv) return false;
+  if(f.cooldowns[idx]>0){
+    if(f===P){ sfx(160,.12,'square',.1,80); spawnFloat(centerOf(f),'⏳ recarregando','#fca5a5'); }
+    return false;
+  }
   if(f.idle && f.idle>0) return false;
   const dist=distHor(f,foe);
   const color=TYPE_COLORS[mv.t]||'#fff';
@@ -1503,14 +1520,14 @@ function tryUseMove(f, idx){
     case 'proj':{
       if(isPlayer? distToAim>24 : dist>26){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
       spawnRing(f.group.position,color,1.7,.3);
-      spawnProjectile(fC, aimC, color, 17, mv.d, f, foe, mv.fx, false, .3, mv.t, mv.n, isPlayer?0.7:2.2);
+      spawnProjectile(fC, aimC, color, 21, mv.d, f, foe, mv.fx, false, .34, mv.t, mv.n, isPlayer?1.8:2.2);
       sShoot(); break;
     }
     case 'beam':{
       if(isPlayer? distToAim>24 : dist>20){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
       if(isPlayer){
         const sd=segDist2D(foe.group.position.x,foe.group.position.z,f.group.position.x,f.group.position.z,aimGround.x,aimGround.z);
-        const hit=sd < 1.5+foe.data.size*0.3;
+        const hit=sd < 2.3+foe.data.size*0.35;
         const dir=dirToward(aimGround);
         const endP=hit? eC.clone() : aimGround.clone().add(new THREE.Vector3(0,eC.y,0)).addScaledVector(dir,3);
         spawnBeam(fC.clone(), endP, color, .17,false);
@@ -1526,38 +1543,42 @@ function tryUseMove(f, idx){
     }
     case 'melee':{
       if(!isPlayer && dist>6.5) return false;
-      if(isPlayer && distToAim>7.5){ showAnnounce('RETÍCULA MUITO LONGE! 🥊','#93c5fd'); return false; }
-      const dir=isPlayer? dirToward(aimGround) : dirToward(foe.group.position);
-      const lunge=isPlayer? Math.max(0,Math.min(distToAim-1.2,3.8)) : Math.min(dist-1.6,3.8);
+      /* trava magnética: retícula perto do rival => investida guiada até ele */
+      const guided = isPlayer && aimToFoe<4.5;
+      if(isPlayer && !guided && distToAim>8){ showAnnounce('RETÍCULA MUITO LONGE! 🥊','#93c5fd'); return false; }
+      const dir=isPlayer? dirToward(guided? foe.group.position : aimGround) : dirToward(foe.group.position);
+      const lunge = guided? Math.max(0,Math.min(dist-1.6,9)) : isPlayer? Math.max(0,Math.min(distToAim-1.2,4)) : Math.min(dist-1.6,3.8);
       f.group.position.addScaledVector(dir, Math.max(0,lunge)); clampArena(f);
-      f.dashT=Math.max(f.dashT,0.12); f.dashDir.copy(dir);
-      const hitNow = distHor(f,foe) <= 3.3+foe.data.size*0.22;
+      f.dashT=Math.max(f.dashT,0.14); f.dashDir.copy(dir);
+      const hitNow = distHor(f,foe) <= 3.9+foe.data.size*0.25;
       const strikeP = hitNow? eC.clone() : aimC.clone();
-      spawnBeam(fC.clone().add(new THREE.Vector3(0,.2,0)), strikeP, color, .1,false);
-      if(hitNow){ burst(eC,color,20,7,.5,2); applyDamage(f,foe,mv.d,mv); }
+      spawnBeam(fC.clone().add(new THREE.Vector3(0,.2,0)), strikeP, color, .12,false);
+      if(hitNow){ burst(eC,color,24,8,.55,2.4); spawnRing(foe.group.position,color,2.2,.35); applyDamage(f,foe,mv.d,mv); }
       else if(isPlayer){ burst(strikeP,color,8,4,.4,1.2); spawnFloat(strikeP,'ERROU A MIRA!','#fca5a5'); addLog(`${f.data.name} atacou o vazio — mire no rival!`,'bad'); }
       else { applyDamage(f,foe,mv.d,mv); }
       break;
     }
     case 'dash':{
-      if(isPlayer? distToAim>13 : dist>13){ if(isPlayer) showAnnounce('RETÍCULA MUITO LONGE! 💨','#93c5fd'); return false; }
-      const dir=isPlayer? dirToward(aimGround) : dirToward(foe.group.position);
-      f.dashT=0.32; f.dashDir.copy(dir); f.iframes=Math.max(f.iframes,0.25); f.dodgeCd=Math.max(f.dodgeCd,0.4);
+      const guidedD = isPlayer && aimToFoe<5;
+      if(isPlayer? (guidedD? dist>15 : distToAim>13) : dist>13){ if(isPlayer) showAnnounce('RETÍCULA MUITO LONGE! 💨','#93c5fd'); return false; }
+      const dir=isPlayer? dirToward(guidedD? foe.group.position : aimGround) : dirToward(foe.group.position);
+      const travel=isPlayer? (guidedD? dist : distToAim) : dist;
+      f.dashT=Math.min(0.85,Math.max(0.32,travel/16)); f.dashDir.copy(dir); f.iframes=Math.max(f.iframes,0.3); f.dodgeCd=Math.max(f.dodgeCd,0.4);
       setTimeout(()=>{
         if(!(f.alive && battleState==='fight')) return;
-        if(isPlayer && distHor(f,foe) > 3.9+foe.data.size*0.22){ spawnFloat(centerOf(f),'ERROU A MIRA!','#fca5a5'); return; }
+        if(isPlayer && distHor(f,foe) > 4.8+foe.data.size*0.25){ spawnFloat(centerOf(f),'ERROU A MIRA!','#fca5a5'); return; }
         applyDamage(f,foe,mv.d,mv);
-      },140);
-      burst(fC,color,16,5,.5,1.5); sDodge();
+      },Math.min(620,Math.max(150,travel/16*1000*0.8)));
+      burst(fC,color,20,6,.5,1.8); sDodge();
       if(mv.fx==='buff'){ f.buffSpdT=4; spawnFloat(fC,'⚡ VELOCIDADE!','#67e8f9'); }
       break;
     }
     case 'nova':{
       if(isPlayer){
-        if(distToAim>9){ showAnnounce('RETÍCULA MUITO LONGE! 💥','#93c5fd'); return false; }
-        spawnRing(aimGround,color,5.5,.5);
-        burst(aimC,color,26,8,.7,2.5);
-        if(aimToFoe<=5.5) applyDamage(f,foe,mv.d,mv);
+        if(distToAim>11){ showAnnounce('RETÍCULA MUITO LONGE! 💥','#93c5fd'); return false; }
+        spawnRing(aimGround,color,6.2,.5);
+        burst(aimC,color,30,9,.7,2.8);
+        if(aimToFoe<=6.5) applyDamage(f,foe,mv.d,mv);
         else { spawnFloat(aimC,'ERROU A MIRA!','#fca5a5'); addLog(`${f.data.name} explodiu no lugar errado — mire no rival!`,'bad'); }
       } else {
         if(dist>8) return false;
@@ -1587,6 +1608,8 @@ function tryUseMove(f, idx){
     }
     default: return false;
   }
+  /* depois do golpe, a retícula volta pra perto do rival (nunca fica perdida) */
+  if(f===P && aimMode==='manual' && aimToFoe>3.5) aimPoint.copy(foe.group.position);
   f.cooldowns[idx]=mv.cd;
   updateHUD();
   return true;
@@ -1599,6 +1622,7 @@ function tryUlt(f){
   const color=TYPE_COLORS[mv.t]||'#f59e0b';
   const fC=centerOf(f), eC=centerOf(foe);
   f.ult=0; f.attackT=.5;
+  fovKick=9;
   f.animKind='ult'; f.animDur=.8; f.animT=.8; f.spinT=.8;
   showAnnounce(f.data.name.toUpperCase()+' — ULTIMATE! '+mv.i, f===P?'#fde047':'#f87171');
   addLog(`🌟 <b>${f.data.name}</b> liberou <b>${mv.n}</b>!`,'gold');
@@ -1612,7 +1636,7 @@ function tryUlt(f){
     case 'beam':{
       if(isPlayerU){
         const sd=segDist2D(foe.group.position.x,foe.group.position.z,f.group.position.x,f.group.position.z,aimGroundU.x,aimGroundU.z);
-        const hit=sd < 1.8+foe.data.size*0.3;
+        const hit=sd < 2.6+foe.data.size*0.35;
         const dirU=aimGroundU.clone().sub(f.group.position); dirU.y=0; dirU.normalize();
         const endP=hit? eC.clone() : aimCU.clone().addScaledVector(dirU,3);
         spawnBeam(fC.clone(),endP,color,.3,true);
@@ -1686,7 +1710,7 @@ function updateAI(dt){
   for(const p of projectiles){
     if(p.src===f) continue;
     const d=p.mesh.position.distanceTo(centerOf(f));
-    if(d<5 && f.ai.dodgeCd<=0 && f.dodgeCd<=0){
+    if(d<3.6 && f.ai.dodgeCd<=0 && f.dodgeCd<=0 && Math.random()<0.5){
       const away=p.mesh.position.clone().sub(centerOf(f)); away.y=0; away.normalize();
       const side=new THREE.Vector3(-away.z,0,away.x).multiplyScalar(Math.random()<.5?-1:1);
       if(tryDodge(f,side)){ f.ai.dodgeCd=1.4; }
@@ -1822,6 +1846,7 @@ function buildMoveBar(f){
   /* botão de esquiva entra na grade quadrada */
   const db=document.createElement('button'); db.className='moveBtn dodge';
   db.innerHTML=`<span class="key">␣</span><span class="micon" style="background:#67e8f9">💨</span><span class="mname">ESQUIVA</span><div class="cdfill"></div><div class="cdnum"></div>`;
+  db.addEventListener('pointerdown',e=>{ e.preventDefault(); const v=inputVector(); tryDodge(f,v.lengthSq()>0.02?v:null); });
   db.addEventListener('click',()=>{ const v=inputVector(); tryDodge(f,v.lengthSq()>0.02?v:null); });
   bar.appendChild(db);
   moveBtnEls.push({el:db,isDodge:true,cdFill:db.querySelector('.cdfill'),cdNum:db.querySelector('.cdnum')});
@@ -1830,6 +1855,7 @@ function buildMoveBar(f){
     const col=TYPE_COLORS[mv.t]||'#fff';
     const ultInfo='';
     b.innerHTML=`<span class="key">${isUlt?'Q':idx+1}</span><span class="micon" style="background:${col}">${mv.i}</span><span class="mname">${mv.n}</span>${ultInfo}<div class="cdfill"></div><div class="cdnum"></div>`;
+    b.addEventListener('pointerdown',e=>{ e.preventDefault(); if(isUlt) tryUlt(f); else tryUseMove(f,idx); });
     b.addEventListener('click',()=>{ if(isUlt) tryUlt(f); else tryUseMove(f,idx); });
     bar.appendChild(b);
     moveBtnEls.push({el:b,mv,isUlt,cdFill:b.querySelector('.cdfill'),cdNum:b.querySelector('.cdnum'),ultEl:b.querySelector('.ultpct')});
@@ -1852,6 +1878,9 @@ function statusText(f){
   if(f.iframes>0.05) s.push('<span style="color:#a5f3fc">💨 invencível</span>');
   return s.join(' · ');
 }
+function flashPlate(id){
+  try{ const el=document.getElementById(id); if(!el) return; el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }catch(e){}
+}
 function updateHUD(){
   if(battleState==='turn' && turnSides){ updateTurnHUD(); return; }
   if(!P||!E) return;
@@ -1859,6 +1888,7 @@ function updateHUD(){
     const pct=Math.max(0,f.hp/f.maxHp*100);
     const fill=document.getElementById(pre+'HpFill');
     fill.style.width=pct+'%';
+    const gh=document.getElementById(pre+'HpGhost'); if(gh) gh.style.width=pct+'%';
     fill.style.background = pct>50 ? 'linear-gradient(180deg,#7CFC9A,#22c55e)' : pct>25 ? 'linear-gradient(180deg,#fde047,#eab308)' : 'linear-gradient(180deg,#fca5a5,#ef4444)';
     document.getElementById(pre+'HpNum').textContent = `${Math.max(0,Math.ceil(f.hp))} / ${f.maxHp} HP`;
     document.getElementById(pre+'UltFill').style.width=f.ult+'%';
@@ -2085,6 +2115,9 @@ function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),0.05);
   fitRenderer();
+  crowdTex.offset.x=(perfNow()*0.000012)%1;
+  if(fovKick>0.05){ fovKick=Math.max(0,fovKick-dt*30); camera.fov=58+fovKick; camera.updateProjectionMatrix(); }
+  else if(camera.fov!==58){ camera.fov=58; camera.updateProjectionMatrix(); }
   clouds.forEach(c=>{ c.position.x+=c.userData.spd*dt; if(c.position.x>60)c.position.x=-60; });
   if(window.innerWidth<innerHeight && river.visible){}
 
@@ -2166,6 +2199,11 @@ function animate(){
     f.bobPhase+=dt*(running?10:3);
     let bobY = running? Math.abs(Math.sin(ph))*.13*speedK : Math.sin(f.bobPhase)*.035;
     if(pt.hover) bobY+=.14+Math.sin(t*2.4+f.bobPhase)*.06;
+    /* salto da transformação */
+    if(f.morphT>0){ f.morphT=Math.max(0,f.morphT-dt); bobY+=Math.sin((1-f.morphT/0.75)*Math.PI)*0.7; }
+    /* poeira dos pés ao correr + tronco inclinado no sprint */
+    if(running && Math.random()<dt*8) burst(f.group.position.clone().setY(.18),0xd8c9a8,2,1.1,.35,.7);
+    if(pt.body&&!pt.quadruped&&f.animT<=0) pt.body.rotation.x=speedK*.13;
 
     /* --- animações de ataque: preparação -> golpe -> recuperação --- */
     const segP=(a,b)=>THREE.MathUtils.clamp((ap-a)/Math.max(0.001,(b-a)),0,1);
@@ -2250,6 +2288,10 @@ function animate(){
       bobY+=Math.abs(Math.sin(t*5.2))*.38;
       f.inner.rotation.y+=dt*2.6;
       if(pt.armL)pt.armL.rotation.x=-2.6; if(pt.armR)pt.armR.rotation.x=-2.6;
+      if(Math.random()<dt*1.6){
+        const cc=centerOf(f); cc.x+=(Math.random()-.5)*3; cc.y+=1.5+Math.random()*1.5; cc.z+=(Math.random()-.5)*3;
+        burst(cc,[0xfde047,0xf472b6,0x4ade80,0x38bdf8][Math.floor(Math.random()*4)],9,5,.9,2.5);
+      }
     }
     /* derrota: cai para trás */
     if(!f.alive){
@@ -2403,6 +2445,7 @@ function updateTurnHUD(){
     const pct=Math.max(0,c.hp/c.maxHp*100);
     const fill=document.getElementById(pre+'HpFill');
     fill.style.width=pct+'%';
+    const gh=document.getElementById(pre+'HpGhost'); if(gh) gh.style.width=pct+'%';
     fill.style.background=pct>50?'linear-gradient(180deg,#7CFC9A,#22c55e)':pct>25?'linear-gradient(180deg,#fde047,#eab308)':'linear-gradient(180deg,#fca5a5,#ef4444)';
     document.getElementById(pre+'HpNum').textContent=`${Math.max(0,Math.ceil(c.hp))} / ${c.maxHp} HP`;
     document.getElementById(pre+'Status').innerHTML=statusLine(c);
@@ -2472,19 +2515,19 @@ async function playMorphVisual(f,newKey){
   if(!f) return;
   const def=byKey(newKey);
   const col=TYPE_COLORS[def.types[0]]||'#c084fc';
-  f.animKind='ult'; f.animDur=.75; f.animT=.75; f.spinT=.75;
+  f.animKind='ult'; f.animDur=.75; f.animT=.75; f.spinT=.75; f.morphT=.75;
   const base=f.group.position.clone();
   spawnBeam(base.clone().add(new THREE.Vector3(0,0,0)),base.clone().add(new THREE.Vector3(0,4.2,0)),col,.16,true);
   burst(base.clone().add(new THREE.Vector3(0,1.2,0)),col,36,7,.9,3);
   spawnRing(base,col,3.4,.7);
   sUlt();
-  await sleep(340);
+  await sleep(260);
   swapModel(f,newKey);
   f._turnKey=newKey;
   const nb=f.group.position.clone();
   burst(nb.clone().add(new THREE.Vector3(0,f.data.size,0)),col,42,8,1,3.5);
   spawnRing(nb,col,4,.7);
-  await sleep(430);
+  await sleep(330);
 }
 async function playAttackVisual(attF,defF,mv,result,attKey){
   if(!attF||!defF) return;
@@ -2496,39 +2539,39 @@ async function playAttackVisual(attF,defF,mv,result,attKey){
     const dir=defF.group.position.clone().sub(attF.group.position); dir.y=0; dir.normalize();
     const near=defF.group.position.clone().addScaledVector(dir,-(2.1+defF.data.size*.35));
     near.y=0;
-    await tweenPos(attF.group,near,240);
+    await tweenPos(attF.group,near,175);
     spawnBeam(aC.clone(), result&&result.miss? aC.clone().add(new THREE.Vector3(0,.2,0)).addScaledVector(dir,2.4):dC.clone(), col,.13,false);
     burst(result&&result.miss? aC.clone().addScaledVector(dir,2.4):dC, col, result&&result.miss?8:22, 7, .55, 2.2);
-    await sleep(300);
-    await tweenPos(attF.group,home,300);
+    await sleep(210);
+    await tweenPos(attF.group,home,210);
   } else if(mv.mode==='proj'){
     spawnRing(attF.group.position,col,1.8,.35);
     const target= result&&result.miss? dC.clone().add(new THREE.Vector3((Math.random()<.5?-3.2:3.2),0,-1)) : dC.clone();
     spawnProjectile(aC,target,col,20,0,attF,defF,null,mv.mode==='ult',0.3,mv.type,mv.name,1.6);
     sShoot();
-    await sleep(480);
+    await sleep(360);
     if(!(result&&result.miss)) burst(dC,col,22,7,.6,2.4);
   } else if(mv.mode==='beam'){
     const target= result&&result.miss? dC.clone().add(new THREE.Vector3((Math.random()<.5?-3:3),.4,-1)) : dC.clone();
     spawnBeam(aC.clone(),target,col,.2,false);
     burst(target,col,20,7,.55,2.4);
     sfx(300,.3,'sawtooth',.12,90);
-    await sleep(480);
+    await sleep(360);
   } else if(mv.mode==='nova'){
     const center=result&&result.miss? dC.clone().add(new THREE.Vector3(0,-dC.y+0.1,0)) : defF.group.position.clone();
     spawnRing(center,col,5.2,.55);
     burst(center.clone().add(new THREE.Vector3(0,1,0)),col,30,9,.75,3);
-    await sleep(500);
+    await sleep(380);
   } else if(mv.mode==='heal'){
     burst(aC,0x4ade80,30,4,1,3.2);
     spawnRing(attF.group.position,0x4ade80,2.6,.7);
     sHeal();
-    await sleep(550);
+    await sleep(420);
   } else if(mv.mode==='buff'){
     burst(aC,col,24,5,.7,2.6);
     spawnRing(attF.group.position,col,2.4,.6);
     sfx(660,.25,'triangle',.12,990);
-    await sleep(500);
+    await sleep(380);
   }
   /* reação do alvo */
   if(result && !result.miss && result.dmg>0){
@@ -2536,7 +2579,8 @@ async function playAttackVisual(attF,defF,mv,result,attKey){
     const kb=defF.group.position.clone().sub(attF.group.position); kb.y=0; kb.normalize();
     const fromP=defF.group.position.clone();
     const toP=fromP.clone().addScaledVector(kb,0.55); clampArena(defF); toP.y=0;
-    tweenPos(defF.group,toP,140).then(()=>tweenPos(defF.group,fromP.clone().setY(0),320));
+    tweenPos(defF.group,toP,110).then(()=>tweenPos(defF.group,fromP.clone().setY(0),240));
+    flashPlate(defF.isPlayer?'pPlate':'ePlate');
     sHit();
   }
 }
@@ -2553,7 +2597,7 @@ async function handleFaintIfNeeded(defSide,attSide,emit){
   turnLog(`💀 <b>${byKey(c.key).name}</b> de ${defSide.trainer} desmaiou!`,'bad');
   if(emit) emit({t:'anim',ev:{kind:'faint',side:defSide.id,key:c.key}});
   sLose();
-  await sleep(950);
+  await sleep(700);
   if(!teamAlive(defSide)) return 'end';
   /* troca forçada gratuita: melhor counter vivo */
   let best=null,bestScore=-1;
@@ -2577,7 +2621,7 @@ async function resolveTurn(choiceA,choiceB,emit){
   document.getElementById('turnUI').classList.add('hidden');
   setTurnBanner(`⚡ Turno ${turnNum} — executando ações...`,'go');
   turnLog(`— Turno ${turnNum} —`,'gold');
-  await sleep(450);
+  await sleep(260);
   const sides={A:turnSides.A,B:turnSides.B};
   const choices={A:choiceA,B:choiceB};
   /* recuo (casual): resolve antes de tudo */
@@ -2626,7 +2670,7 @@ async function resolveTurn(choiceA,choiceB,emit){
       if(emit) emit({t:'anim',ev:{kind:'paralyze',side:en.side,key:attC.key}});
       attF.animKind='buff'; attF.animDur=.4; attF.animT=.4;
       burst(centerOf(attF),0xfde047,10,3,.4,1.4);
-      await sleep(600);
+      await sleep(440);
       continue;
     }
     const isDmg=mv.power>0;
@@ -2713,7 +2757,7 @@ async function resolveTurn(choiceA,choiceB,emit){
         burst(centerOf(f), c.status==='burn'?0xf97316:0xa855f7, 14,4,.5,1.6);
         showResultFloat(f,(c.status==='burn'?'🔥 -':'☠️ -')+tick, c.status==='burn'?'#fb923c':'#c084fc');
         f.hitT=.3;
-        await sleep(520);
+        await sleep(380);
         updateTurnHUD();
         if(emit) emit({t:'sync',snap:snapshotSides()});
         const fr=await handleFaintIfNeeded(side,sides[sid==='A'?'B':'A'],emit);
