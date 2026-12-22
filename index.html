@@ -371,6 +371,7 @@
   <div id="onlineCodeBox" class="hidden" style="text-align:center;margin-top:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:10px">
     <div style="font-size:12px;color:#a5b4cf;font-weight:800">CÓDIGO DA SALA — mande pro seu amigo entrar:</div>
     <div id="onlineCodeBig" style="font-size:30px;font-weight:900;letter-spacing:4px;color:#fde047">----</div>
+    <button id="copyCodeBtn" style="margin-top:6px;padding:9px 18px;border-radius:10px;font-weight:900;background:linear-gradient(180deg,#2563eb,#1d4ed8);border:1.5px solid #93c5fd;width:auto">📋 Copiar código</button>
   </div>
   <div class="pokeGrid" id="onlinePokeGrid" style="margin-top:14px"></div>
   <div id="onlinePickInfo" style="max-width:640px;margin:10px auto 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.5">Toque num Pokémon para escolher.</div>
@@ -3359,7 +3360,8 @@ function wirePeerConn(conn){
   conn.on('data',handleOnlineMessage);
   conn.on('close',()=>{
     if(turnActive&&!turnEnded) handleOnlineMessage({t:'opponentleft'});
-    setOnlineStatus('🔌 Conexão encerrada.');
+    else if(turnActive) setOnlineStatus('🔌 Conexão encerrada.');
+    /* fora de batalha, as retentativas de busca cuidam da mensagem */
   });
   conn.on('error',e=>setOnlineStatus('❌ Erro de conexão: '+(e&&e.type||'desconhecido')));
 }
@@ -3392,16 +3394,24 @@ function connectWsServer(url,isCreate,code){
   };
 }
 function wsUrlField(){ const el=document.getElementById('wsUrl'); return el?el.value.trim():''; }
+/* TURN/STUN: faz a conexão direta funcionar mesmo em rede de celular (NAT) */
+const PEER_CONFIG={config:{iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+  {urls:'turn:openrelay.metered.ca:80',username:'openrelay',credential:'openrelay'},
+  {urls:'turn:openrelay.metered.ca:443',username:'openrelay',credential:'openrelay'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelay',credential:'openrelay'}
+]}};
 function createOnlineRoom(){
   const wsu=wsUrlField();
   if(wsu){ connectWsServer(wsu,true); return; }
   if(typeof Peer==='undefined'){ setOnlineStatus('❌ PeerJS não carregou (sem internet?). Use Vs BOT ou 2 Jogadores.'); return; }
   cleanupOnline();
-  online.isHost=true; online.mySide='A';
+  online.isHost=true; online.mySide='A'; online.transport='peerjs';
   const code=String(Math.floor(1000+Math.random()*9000));
   online.code=code;
   setOnlineStatus('⏳ Criando sala '+code+'...');
-  const peer=new Peer('pokearena3d-'+code);
+  const peer=new Peer('pokearena3d-'+code,PEER_CONFIG);
   online.peer=peer;
   peer.on('open',()=>{
     document.getElementById('roomOutWrap').classList.remove('hidden');
@@ -3414,11 +3424,13 @@ function createOnlineRoom(){
     wirePeerConn(c);
     c.on('open',()=>{ c.send({t:'welcome',side:'B'}); setOnlineStatus('✅ Rival conectou! Aguardando a criatura dele...'); });
   });
+  peer.on('disconnected',()=>{ try{ peer.reconnect(); }catch(e){} });
   peer.on('error',e=>{
-    if(e&&e.type==='unavailable-id'){ /* tenta outro código */ createOnlineRoom(); return; }
+    if(e&&e.type==='unavailable-id'){ try{peer.destroy();}catch(err){} /* tenta outro código */ setTimeout(createOnlineRoom,400); return; }
     setOnlineStatus('❌ Erro: '+(e&&e.type||'falha'));
   });
 }
+let joinAttemptTimer=null;
 function joinOnlineRoom(rawCode){
   const wsu=wsUrlField();
   if(wsu){ connectWsServer(wsu,false,(rawCode||'').replace(/\D/g,'')); return; }
@@ -3426,19 +3438,52 @@ function joinOnlineRoom(rawCode){
   const code=(rawCode||'').replace(/\D/g,'').slice(0,6);
   if(code.length<4){ setOnlineStatus('❌ Digite o código de 4 dígitos da sala.'); return; }
   cleanupOnline();
-  online.isHost=false; online.mySide='B'; online.code=code;
-  setOnlineStatus('⏳ Conectando na sala '+code+'...');
-  const peer=new Peer();
-  online.peer=peer;
-  peer.on('open',()=>{
-    const conn=peer.connect('pokearena3d-'+code,{reliable:true});
-    wirePeerConn(conn);
-    conn.on('open',()=>{
-      setOnlineStatus('✅ Entrou na sala! Agora escolha seu Pokémon.');
-      showOnlinePickScreen();
+  online.isHost=false; online.mySide='B'; online.code=code; online.transport='peerjs';
+  let attempt=0;
+  const tryJoin=()=>{
+    attempt++;
+    /* destrói só o Peer anterior (sem limpar o estado da sala) */
+    try{ online.peer&&online.peer.destroy(); }catch(e){}
+    try{ online.conn&&online.conn.close(); }catch(e){}
+    online.peer=null; online.conn=null;
+    setOnlineStatus(`🔎 Procurando a sala ${code}... (tentativa ${attempt}/3)\nO anfitrião precisa estar com o jogo aberto na sala criada agora.`);
+    const peer=new Peer(null,PEER_CONFIG);
+    online.peer=peer;
+    let opened=false, settled=false;
+    const fail=(why)=>{
+      if(settled) return; settled=true;
+      clearTimeout(joinAttemptTimer);
+      try{ peer.destroy(); }catch(e){}
+      if(online.peer===peer) online.peer=null;
+      if(attempt<3){
+        setOnlineStatus(`🔎 Sala ${code} ainda não apareceu (${why}). Tentando de novo em 2s...`);
+        setTimeout(tryJoin,2000);
+      } else {
+        setOnlineStatus(`❌ Não achei a sala ${code}.\nConfira: 1) o código é o mesmo que aparece pra quem criou a sala? 2) quem criou está com o jogo ABERTO na sala (não fechou a aba)? Se sim, toca em Entrar de novo — às vezes o primeiro toque da rede demora.`);
+      }
+    };
+    joinAttemptTimer=setTimeout(()=>fail('tempo esgotado'),14000);
+    peer.on('open',()=>{
+      const conn=peer.connect('pokearena3d-'+code,{reliable:true});
+      wirePeerConn(conn);
+      conn.on('open',()=>{
+        if(settled) return;
+        opened=true; settled=true;
+        clearTimeout(joinAttemptTimer);
+        setOnlineStatus('✅ Achei a sala! Agora escolha seu Pokémon.');
+        showOnlinePickScreen();
+      });
+      conn.on('error',()=>fail('erro na conexão'));
     });
-  });
-  peer.on('error',e=>setOnlineStatus('❌ Não consegui entrar ('+(e&&e.type||'erro')+'). Confira o código e tente de novo.'));
+    peer.on('disconnected',()=>{ if(!opened){ try{peer.reconnect();}catch(e){} } });
+    peer.on('error',e=>{
+      const t=e&&e.type||'erro';
+      if(t==='peer-unavailable') fail('sala não encontrada no servidor');
+      else if(!opened) fail(t);
+      else setOnlineStatus('❌ Erro ('+t+')');
+    });
+  };
+  tryJoin();
 }
 function cleanupOnline(){
   try{ online.conn&&online.conn.close(); }catch(e){}
@@ -3447,6 +3492,17 @@ function cleanupOnline(){
   online.conn=null; online.peer=null; online.ws=null; online.guestReady=false; online.guestLead=null; online.guestTrainer=null; online.mySide=null; online.isHost=false; online.transport=null;
   hostGuestChoiceResolve=null;
 }
+document.getElementById('copyCodeBtn').addEventListener('click',async function(){
+  const code=(document.getElementById('onlineCodeBig').textContent||'').trim();
+  if(!code||code==='----') return;
+  try{ await navigator.clipboard.writeText(code); }
+  catch(e){
+    const ta=document.createElement('textarea'); ta.value=code; document.body.appendChild(ta);
+    ta.select(); try{document.execCommand('copy');}catch(err){} ta.remove();
+  }
+  const old=this.textContent; this.textContent='✅ Copiado!';
+  setTimeout(()=>{ this.textContent=old; },1800);
+});
 document.getElementById('createRoomBtn').addEventListener('click',createOnlineRoom);
 document.getElementById('joinRoomBtn').addEventListener('click',()=>joinOnlineRoom(document.getElementById('joinCode').value));
 
