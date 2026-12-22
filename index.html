@@ -362,6 +362,33 @@
   </div>
 </div>
 
+<!-- Online: escolher Pokémon -->
+<div class="screen hidden" id="onlinePickScreen">
+  <div class="logo"><span class="ball">🌐</span><h1 style="font-size:clamp(24px,7vw,38px)">ESCOLHA SEU POKÉMON</h1><p id="onlinePickSub">Duelo online 1×1 — toque no seu lutador!</p></div>
+  <div id="onlineCodeBox" class="hidden" style="text-align:center;margin-top:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:10px">
+    <div style="font-size:12px;color:#a5b4cf;font-weight:800">CÓDIGO DA SALA — mande pro seu amigo entrar:</div>
+    <div id="onlineCodeBig" style="font-size:30px;font-weight:900;letter-spacing:4px;color:#fde047">----</div>
+  </div>
+  <div class="pokeGrid" id="onlinePokeGrid" style="margin-top:14px"></div>
+  <div id="onlinePickInfo" style="max-width:640px;margin:10px auto 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.5">Toque num Pokémon para escolher.</div>
+  <div id="onlinePickStatus" style="max-width:640px;margin:8px auto 0;text-align:center;font-weight:800;color:#a5f3fc;font-size:13px;min-height:18px"></div>
+  <button id="onlinePickConfirm" disabled style="width:100%;max-width:640px;display:block;margin:14px auto 0;padding:17px;border-radius:16px;font-size:19px;font-weight:900;background:linear-gradient(180deg,#f87171,#dc2626);border:2px solid #fecaca;box-shadow:0 6px 0 #7f1d1d">✔️ Confirmar Pokémon</button>
+  <button id="onlinePickBack" style="width:100%;max-width:640px;display:block;margin:10px auto 0;padding:13px;border-radius:14px;font-size:15px;font-weight:900;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35)">← Voltar</button>
+</div>
+
+<!-- Online: escolher o local -->
+<div class="screen hidden" id="onlineArenaScreen">
+  <div class="logo"><span class="ball">📍</span><h1 style="font-size:clamp(24px,7vw,38px)">ESCOLHA O LOCAL</h1><p id="arenaSub">Onde vai ser o duelo?</p></div>
+  <div class="arenaRow" id="onlineArenaRow" style="margin-top:18px">
+    <button class="arenaCard sel" data-arena="rocky"><span class="em">🏟️</span>Estádio Rochoso</button>
+    <button class="arenaCard" data-arena="grass"><span class="em">🌿</span>Campo Verde</button>
+    <button class="arenaCard" data-arena="city"><span class="em">🌃</span>Cidade ao Luar</button>
+  </div>
+  <div id="arenaWaitText" style="max-width:640px;margin:14px auto 0;text-align:center;font-weight:800;color:#a5f3fc;font-size:14px;min-height:20px"></div>
+  <button id="arenaStartBtn" style="width:100%;max-width:640px;display:block;margin:16px auto 0;padding:17px;border-radius:16px;font-size:19px;font-weight:900;background:linear-gradient(180deg,#4ade80,#16a34a);border:2px solid #bbf7d0;color:#052e16;box-shadow:0 6px 0 #14532d">⚔️ Começar batalha!</button>
+  <button id="arenaBackBtn" style="width:100%;max-width:640px;display:block;margin:10px auto 0;padding:13px;border-radius:14px;font-size:15px;font-weight:900;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35)">← Trocar Pokémon</button>
+</div>
+
 <!-- Fim -->
 <div class="screen" id="endScreen"><div class="endCard">
   <div style="font-size:40px">🏆</div>
@@ -2935,7 +2962,10 @@ async function startTurnMatch(cfg){
   beams.forEach(b=>scene.remove(b.mesh)); beams.length=0;
   rings.forEach(r=>scene.remove(r.m)); rings.length=0;
   document.getElementById('selectScreen').classList.add('hidden');
+  document.getElementById('onlinePickScreen').classList.add('hidden');
+  document.getElementById('onlineArenaScreen').classList.add('hidden');
   document.getElementById('endScreen').classList.remove('show');
+  setArena(cfg.arena||selArena);
   ['hud','topBtns','log'].forEach(id=>document.getElementById(id).classList.remove('hidden'));
   document.getElementById('moveBar').classList.add('hidden');
   document.getElementById('joyHint').classList.add('hidden');
@@ -2956,7 +2986,7 @@ async function startTurnMatch(cfg){
   sfx(660,.2,'triangle',.12,990);
   if(cfg.bt==='online'){
     if(cfg.onlineIsHost){
-      sendOnline({t:'start',sides:{A:{trainer:turnSides.A.trainer,lead:turnSides.A.activeKey},B:{trainer:turnSides.B.trainer,lead:turnSides.B.activeKey}},turn:1});
+      sendOnline({t:'start',sides:{A:{trainer:turnSides.A.trainer,lead:turnSides.A.activeKey},B:{trainer:turnSides.B.trainer,lead:turnSides.B.activeKey}},turn:1,arena:cfg.arena||selArena});
       onlineHostLoop();
     }
     /* convidado: loop orientado por eventos (turnstart) */
@@ -3006,7 +3036,129 @@ async function onlineHostLoop(){
 }
 /* ---------- online: transporte PeerJS / WebSocket ---------- */
 const online={peer:null,conn:null,ws:null,code:null,isHost:false,mySide:null,guestReady:false,guestLead:null,guestTrainer:null,transport:null};
+let onlinePickChoice=null, onlineArena='rocky', onlineLeadConfirmed=false;
 function setOnlineStatus(txt){ const el=document.getElementById('onlineStatus'); if(el) el.textContent=txt; }
+function onlineAmHostRole(){ return online.isHost || (online.transport==='ws' && online.mySide==='A'); }
+function setPickStatus(txt){ const el=document.getElementById('onlinePickStatus'); if(el) el.textContent=txt; }
+function showOnlinePickScreen(){
+  document.getElementById('selectScreen').classList.add('hidden');
+  document.getElementById('onlineArenaScreen').classList.add('hidden');
+  document.getElementById('onlinePickScreen').classList.remove('hidden');
+  onlinePickChoice=selPlayer||'greninja';
+  onlineLeadConfirmed=false;
+  const grid=document.getElementById('onlinePokeGrid');
+  grid.style.pointerEvents=''; grid.style.opacity='';
+  const cb=document.getElementById('onlineCodeBox');
+  if(online.isHost || (online.transport==='ws'&&online.mySide==='A')){
+    cb.classList.remove('hidden');
+    document.getElementById('onlineCodeBig').textContent=online.code||'----';
+    document.getElementById('onlinePickSub').textContent='Você criou a sala — mande o código pro seu amigo e escolha seu lutador!';
+  } else {
+    cb.classList.add('hidden');
+    document.getElementById('onlinePickSub').textContent='Você entrou na sala — escolha seu lutador!';
+  }
+  const conf=document.getElementById('onlinePickConfirm');
+  conf.disabled=false; conf.textContent='✔️ Confirmar Pokémon';
+  setPickStatus('');
+  renderOnlineGrid();
+  window.scrollTo(0,0);
+}
+function renderOnlineGrid(){
+  const grid=document.getElementById('onlinePokeGrid');
+  grid.innerHTML='';
+  POKEMON.forEach(p=>{
+    const card=document.createElement('button');
+    card.className='pokeCard'+(onlinePickChoice===p.key?' isP':'');
+    const chips=p.types.map(t=>`<span class="ticon" style="background:${TYPE_COLORS[t]}">${t}</span>`).join(' ');
+    card.innerHTML=`<span class="badge">${onlinePickChoice===p.key?'✓ SEU POKÉMON':''}</span><img src="${SPRITES[p.key]}" alt="${p.name}"><div class="pn">${p.name}</div><div class="pt">${chips}</div>`;
+    card.addEventListener('click',()=>{
+      onlinePickChoice=p.key; selPlayer=p.key;
+      sfx(700,.08,'square',.06);
+      renderOnlineGrid(); renderGrid(); syncTabs(); syncFightBtn();
+      const info=document.getElementById('onlinePickInfo');
+      info.innerHTML=`<b style="color:#fde047">${p.name}</b> ${p.types.map(t=>`<span class="ticon" style="background:${TYPE_COLORS[t]}">${TYPE_EMOJI[t]} ${t}</span>`).join(' ')}<br>✨ ${p.trait}<br>⚔️ ${p.moves.map(m=>m.n).join(' • ')}`;
+    });
+    grid.appendChild(card);
+  });
+  const p=byKey(onlinePickChoice);
+  if(p) document.getElementById('onlinePickInfo').innerHTML=`<b style="color:#fde047">${p.name}</b> ${p.types.map(t=>`<span class="ticon" style="background:${TYPE_COLORS[t]}">${TYPE_EMOJI[t]} ${t}</span>`).join(' ')}<br>✨ ${p.trait}<br>⚔️ ${p.moves.map(m=>m.n).join(' • ')}`;
+}
+function confirmOnlinePick(){
+  if(!onlinePickChoice) return;
+  selPlayer=onlinePickChoice;
+  onlineLeadConfirmed=true;
+  const trainer=online.mySide==='A'?'Jogador A':'Jogador B';
+  sendOnline({t:'ready',lead:onlinePickChoice,trainer});
+  const grid=document.getElementById('onlinePokeGrid');
+  const conf=document.getElementById('onlinePickConfirm');
+  if(online.transport==='ws'){
+    showOnlineArenaScreen();
+    return;
+  }
+  if(online.isHost){
+    if(online.guestReady){ showOnlineArenaScreen(); }
+    else {
+      grid.style.pointerEvents='none'; grid.style.opacity='.75';
+      conf.disabled=true; conf.textContent='⏳ Aguardando o rival escolher...';
+      setPickStatus('✅ Você escolheu '+byKey(onlinePickChoice).name+'! Mande o código '+ (online.code||'') +' pro seu amigo entrar.');
+    }
+  } else {
+    grid.style.pointerEvents='none'; grid.style.opacity='.75';
+    conf.disabled=true; conf.textContent='⏳ Aguardando o anfitrião...';
+    setPickStatus('✅ Você escolheu '+byKey(onlinePickChoice).name+'! Quando o anfitrião confirmar, vocês escolhem o local.');
+  }
+}
+function renderArenaCardsState(amHost){
+  document.querySelectorAll('#onlineArenaRow .arenaCard').forEach(c=>{
+    c.classList.toggle('sel',c.dataset.arena===onlineArena);
+    c.disabled=!amHost;
+    c.style.opacity=amHost?'':'0.75';
+  });
+}
+function showOnlineArenaScreen(){
+  document.getElementById('onlinePickScreen').classList.add('hidden');
+  document.getElementById('selectScreen').classList.add('hidden');
+  document.getElementById('onlineArenaScreen').classList.remove('hidden');
+  const amHost=onlineAmHostRole();
+  document.getElementById('arenaSub').textContent=amHost?'Os dois já escolheram! Você é o anfitrião: escolha onde vai ser o duelo.':'Os dois já escolheram! O anfitrião está escolhendo o local...';
+  document.getElementById('arenaStartBtn').style.display=(amHost&&online.transport!=='ws')?'block':'none';
+  const wt=document.getElementById('arenaWaitText');
+  if(amHost) wt.textContent=online.transport==='ws'?'Toque num local para começar (o servidor inicia a batalha).':'Escolha o local e toque em Começar batalha!';
+  else wt.textContent='⏳ Aguardando o anfitrião escolher o local...';
+  renderArenaCardsState(amHost);
+  window.scrollTo(0,0);
+}
+document.getElementById('onlineArenaRow').addEventListener('click',e=>{
+  const card=e.target.closest('.arenaCard'); if(!card) return;
+  if(!onlineAmHostRole()) return;
+  onlineArena=card.dataset.arena; selArena=onlineArena;
+  sfx(700,.08,'square',.06);
+  renderArenaCardsState(true);
+  if(online.transport==='ws'){
+    sendOnline({t:'arena',arena:onlineArena});
+    document.getElementById('arenaWaitText').textContent='📍 Local enviado! A batalha vai começar...';
+    renderArenaCardsState(false);
+  }
+});
+document.getElementById('arenaStartBtn').addEventListener('click',()=>{
+  if(!onlineAmHostRole()||online.transport==='ws') return;
+  lastTurnCfg={bt:'online',leadA:selPlayer,leadB:online.guestLead,trainerA:'Você',trainerB:online.guestTrainer||'Rival online',onlineIsHost:true,arena:onlineArena};
+  startTurnMatch(lastTurnCfg);
+});
+document.getElementById('arenaBackBtn').addEventListener('click',()=>{
+  onlineLeadConfirmed=false;
+  showOnlinePickScreen();
+});
+document.getElementById('onlinePickBack').addEventListener('click',()=>{
+  cleanupOnline();
+  onlineLeadConfirmed=false;
+  document.getElementById('onlinePickScreen').classList.add('hidden');
+  document.getElementById('onlineArenaScreen').classList.add('hidden');
+  document.getElementById('selectScreen').classList.remove('hidden');
+  setOnlineStatus('🌐 Crie uma sala e compartilhe o código, ou entre na sala de um amigo.');
+  syncFightBtn();
+});
+document.getElementById('onlinePickConfirm').addEventListener('click',confirmOnlinePick);
 function sendOnline(obj){
   try{
     if(online.ws && online.ws.readyState===1) online.ws.send(JSON.stringify(obj));
@@ -3023,8 +3175,19 @@ function handleOnlineMessage(msg){
   }
   if(msg.t==='ready'){
     online.guestReady=true; online.guestLead=msg.lead; online.guestTrainer=msg.trainer||'Rival online';
-    setOnlineStatus('✅ Rival entrou com '+byKey(msg.lead).name+'! Toque em ⚔️ LUTAR para começar.');
+    setOnlineStatus('✅ Rival escolheu '+byKey(msg.lead).name+'!');
     syncFightBtn();
+    if(online.isHost){
+      if(onlineLeadConfirmed) showOnlineArenaScreen();
+      else setPickStatus('✅ O rival escolheu '+byKey(msg.lead).name+'! Agora confirme o seu Pokémon.');
+    }
+    return;
+  }
+  if(msg.t==='arena'){
+    onlineArena=msg.arena||'rocky'; selArena=onlineArena;
+    renderArenaCardsState(false);
+    const wt=document.getElementById('arenaWaitText');
+    if(wt) wt.textContent='📍 O anfitrião escolheu: '+(onlineArena==='grass'?'Campo Verde':onlineArena==='city'?'Cidade ao Luar':'Estádio Rochoso')+'! A batalha vai começar...';
     return;
   }
   if(msg.t==='reject'){
@@ -3052,6 +3215,9 @@ function handleOnlineMessage(msg){
     ['hud','topBtns','log'].forEach(id=>document.getElementById(id).classList.remove('hidden'));
     document.getElementById('moveBar').classList.add('hidden');
     document.body.classList.add('turn-mode');
+    if(msg.arena){ selArena=msg.arena; setArena(msg.arena); }
+    document.getElementById('onlinePickScreen').classList.add('hidden');
+    document.getElementById('onlineArenaScreen').classList.add('hidden');
     turnBattleType='online'; turnNum=msg.turn||1; turnEnded=false; turnBusy=false; turnActive=true; battleState='turn';
     turnStats={dmgDealt:0,dmgTaken:0,morphs:0};
     setupTurnSidesVisuals();
@@ -3169,8 +3335,8 @@ function connectWsServer(url,isCreate,code){
     if(msg.t==='welcome'){
       online.mySide=msg.side; online.code=msg.code||code;
       if(msg.code){ document.getElementById('roomOutWrap').classList.remove('hidden'); document.getElementById('roomCodeOut').textContent=msg.code; }
-      ws.send(JSON.stringify({t:'ready',lead:selPlayer,trainer:'Jogador '+msg.side}));
-      setOnlineStatus('✅ Servidor: lado '+msg.side+(msg.code?' • sala '+msg.code:'')+' • Pokémon '+byKey(selPlayer).name+'. Aguardando o rival...');
+      setOnlineStatus('✅ Servidor: lado '+msg.side+(msg.code?' • sala '+msg.code:'')+'. Agora escolha seu Pokémon.');
+      showOnlinePickScreen();
       return;
     }
     if(msg.t==='error'){ setOnlineStatus('❌ '+(msg.reason||'erro do servidor')); return; }
@@ -3196,9 +3362,9 @@ function createOnlineRoom(){
   peer.on('open',()=>{
     document.getElementById('roomOutWrap').classList.remove('hidden');
     document.getElementById('roomCodeOut').textContent=code;
-    // copy icon
-    setOnlineStatus('✅ Sala criada! Diga o código '+code+' ao rival e toque em ⚔️ LUTAR quando ele entrar.');
+    setOnlineStatus('✅ Sala criada! Código '+code+' — agora escolha seu Pokémon.');
     syncFightBtn();
+    showOnlinePickScreen();
   });
   peer.on('connection',c=>{
     wirePeerConn(c);
@@ -3224,8 +3390,8 @@ function joinOnlineRoom(rawCode){
     const conn=peer.connect('pokearena3d-'+code,{reliable:true});
     wirePeerConn(conn);
     conn.on('open',()=>{
-      conn.send({t:'ready',lead:selPlayer,trainer:'Rival online'});
-      setOnlineStatus('✅ Entrou na sala! Seu Pokémon: '+byKey(selPlayer).name+'. Aguarde o anfitrião tocar em LUTAR.');
+      setOnlineStatus('✅ Entrou na sala! Agora escolha seu Pokémon.');
+      showOnlinePickScreen();
     });
   });
   peer.on('error',e=>setOnlineStatus('❌ Não consegui entrar ('+(e&&e.type||'erro')+'). Confira o código e tente de novo.'));
@@ -3289,6 +3455,7 @@ let gameMode='turn', battleType='bot', lastTurnCfg=null;
 function syncFightBtn(){
   const btn=document.getElementById('fightBtn');
   if(gameMode==='turn' && battleType==='online'){
+    if(online.transport==='ws'){ btn.disabled=true; btn.textContent='🌐 Duelo pelo servidor — escolha o Pokémon na tela de duelo'; return; }
     if(online.isHost && online.guestReady){ btn.disabled=!selPlayer; btn.textContent=`🌐 INICIAR DUELO ONLINE! ${byKey(selPlayer).name} VS ${byKey(online.guestLead).name}`; }
     else if(online.mySide==='B' && !online.guestReady){ btn.disabled=true; btn.textContent='🌐 Aguardando o anfitrião...'; }
     else { btn.disabled=true; btn.textContent='🌐 Crie ou entre numa sala para lutar online'; }
@@ -3361,8 +3528,8 @@ document.getElementById('fightBtn').addEventListener('click',()=>{
   if(gameMode==='turn'){
     if(battleType==='online'){
       if(online.isHost && online.guestReady){
-        lastTurnCfg={bt:'online',leadA:selPlayer,leadB:online.guestLead,trainerA:'Você',trainerB:online.guestTrainer||'Rival online',onlineIsHost:true};
-        startTurnMatch(lastTurnCfg);
+        if(!onlineLeadConfirmed){ onlineLeadConfirmed=true; sendOnline({t:'ready',lead:selPlayer,trainer:'Jogador A'}); }
+        showOnlineArenaScreen();
       } else if(online.mySide==='B'){
         setOnlineStatus('⏳ Você já entrou! Aguarde o anfitrião tocar em INICIAR DUELO.');
       } else {
