@@ -805,13 +805,16 @@ function updateParticles(dt){
 const projectiles=[];
 function spawnProjectile(from,toTarget,color,speed,dmg,src,tgt,fx,isUlt,radius,type,name,homing){
   const mat=new THREE.MeshBasicMaterial({color});
-  const mesh=new THREE.Mesh(new THREE.SphereGeometry(radius||0.28,12,10),mat);
+  const r=radius||0.28;
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(r,14,12),mat);
+  const glow=new THREE.Mesh(new THREE.SphereGeometry(r*2.2,10,8),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.22,depthWrite:false}));
+  mesh.add(glow);
   const start=from.clone(); start.y+=0.2;
   mesh.position.copy(start);
   scene.add(mesh);
   const dir=toTarget.clone().sub(start).normalize();
-  projectiles.push({mesh,vel:dir.multiplyScalar(speed),src,tgt,dmg,fx,isUlt,life:2.6,radius:radius||0.28,type:type||'Normal',n:name||'Ataque',homing:homing===undefined?2.2:homing});
-  burst(start,color,10,3,.35,1);
+  projectiles.push({mesh,vel:dir.multiplyScalar(speed),src,tgt,dmg,fx,isUlt,life:3.0,radius:r,type:type||'Normal',n:name||'Ataque',homing:homing===undefined?2.2:homing});
+  burst(start,color,14,4,.45,1.2);
 }
 function updateProjectiles(dt){
   for(let i=projectiles.length-1;i>=0;i--){
@@ -823,9 +826,9 @@ function updateProjectiles(dt){
     const desired=toT.normalize().multiplyScalar(p.vel.length());
     p.vel.lerp(desired, Math.min(1,dt*(p.homing||2.2)));
     p.mesh.position.addScaledVector(p.vel,dt);
-    if(Math.random()<.7) burst(p.mesh.position, p.mesh.material.color.getHex(), 2, .7, .3, .4);
+    if(Math.random()<.85) burst(p.mesh.position, p.mesh.material.color.getHex(), 3, .9, .32, .55);
     let hit=false;
-    if(dist < 1.55+p.tgt.data.size*0.42) hit=true;
+    if(dist < 2.2+p.tgt.data.size*0.55) hit=true;
     if(p.life<=0){ burst(p.mesh.position,0xbbbbbb,6,2,.3,1); }
     if(hit && p.life>0){
       applyDamage(p.src,p.tgt,p.dmg,p);
@@ -841,15 +844,18 @@ function updateProjectiles(dt){
 
 const beams=[];
 function spawnBeam(a,b,color,radius=0.16,isUlt=false){
-  const dir=b.clone().sub(a); const len=dir.length();
-  const geo=new THREE.CylinderGeometry(radius,radius*1.5,len,10,1,true);
-  const mat=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false});
+  const dir=b.clone().sub(a); const len=Math.max(.5,dir.length());
+  const geo=new THREE.CylinderGeometry(radius,radius*1.8,len,12,1,true);
+  const mat=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,side:THREE.DoubleSide,depthWrite:false});
   const mesh=new THREE.Mesh(geo,mat);
   mesh.position.copy(a).addScaledVector(dir,0.5);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
   scene.add(mesh);
-  beams.push({mesh,t:0,life:isUlt?.4:.22,base:1});
-  if(isUlt){ const m2=mesh.clone(); m2.material=mat.clone(); m2.scale.set(2.2,1,2.2); scene.add(m2); beams.push({mesh:m2,t:0,life:.3,base:2.2}); }
+  beams.push({mesh,t:0,life:isUlt?.45:.26,base:1});
+  const core=new THREE.Mesh(new THREE.CylinderGeometry(radius*0.45,radius*0.7,len,8,1,true), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.85,side:THREE.DoubleSide,depthWrite:false}));
+  core.position.copy(mesh.position); core.quaternion.copy(mesh.quaternion); scene.add(core);
+  beams.push({mesh:core,t:0,life:isUlt?.35:.2,base:.5});
+  if(isUlt){ const m2=mesh.clone(); m2.material=mat.clone(); m2.scale.set(2.4,1,2.4); scene.add(m2); beams.push({mesh:m2,t:0,life:.35,base:2.4}); }
 }
 function updateBeams(dt){
   for(let i=beams.length-1;i>=0;i--){
@@ -957,12 +963,12 @@ function updateAim(dt){
     const dist=Math.hypot(off.x,off.z);
     if(dist>20){ off.multiplyScalar(20/dist); aimPoint.copy(P.group.position).add(off); }
     else if(dist<1.8 && dist>0.001){ off.multiplyScalar(1.8/dist); aimPoint.copy(P.group.position).add(off); }
-    /* ajuda magnética: retícula perto do rival cola nele */
+    /* ajuda magnética: retícula perto do rival cola nele (forte) */
     const md=Math.hypot(aimPoint.x-E.group.position.x, aimPoint.z-E.group.position.z);
-    if(md<3.8) aimPoint.lerp(E.group.position, Math.min(1,dt*7));
+    if(md<6.5) aimPoint.lerp(E.group.position, Math.min(1,dt*10));
   }
   reticle.position.set(aimPoint.x,0.08,aimPoint.z);
-  const foeNear=Math.hypot(aimPoint.x-E.group.position.x,aimPoint.z-E.group.position.z) < 1.9+E.data.size*0.4;
+  const foeNear=Math.hypot(aimPoint.x-E.group.position.x,aimPoint.z-E.group.position.z) < 3.2+E.data.size*0.55;
   const col=foeNear?0x4ade80:0xfde047;
   /* colchetes da retícula fecham quando trava no rival */
   const tickTarget=foeNear?0.7:1.08, tickCur=reticle.userData.ticks.scale.x;
@@ -1568,38 +1574,43 @@ function tryUseMove(f, idx){
     if(f===P){ sfx(160,.12,'square',.1,80); spawnFloat(centerOf(f),'⏳ recarregando','#fca5a5'); }
     return false;
   }
-  if(f.idle && f.idle>0) return false;
+  if(f.idle && f.idle>0){ if(f===P){ spawnFloat(centerOf(f),'😵 atordoado','#fca5a5'); sfx(140,.08,'square',.07,70);} return false; }
   const dist=distHor(f,foe);
   const color=TYPE_COLORS[mv.t]||'#fff';
   const fC=centerOf(f), eC=centerOf(foe);
   f.attackT=0.3;
   f.animKind=mv.mode; f.animDur=(mv.mode==='heal'||mv.mode==='buff')?.6:.38; f.animT=f.animDur;
 
-  /* mira do jogador = retícula no chão; mira do rival = prevê o passo do alvo */
+  /* mira do jogador = retícula no chão (com trava automática no rival); mira do rival = prevê o passo do alvo */
   const isPlayer=f===P;
   const aimGround = isPlayer? aimPoint.clone() : foe.group.position.clone().addScaledVector(foe.vel,0.25);
   const aimC = aimGround.clone(); aimC.y=eC.y;
   const distToAim = Math.hypot(aimGround.x-f.group.position.x, aimGround.z-f.group.position.z);
-  const aimToFoe = Math.hypot(aimGround.x-foe.group.position.x, aimGround.z-foe.group.position.z);
+  let aimToFoe = Math.hypot(aimGround.x-foe.group.position.x, aimGround.z-foe.group.position.z);
+  /* assistência forte: ao atacar, a mira puxa pro rival (combate mobile confiável) */
+  const locked = isPlayer && aimToFoe < 7.5;
+  const aimGroundUse = (isPlayer && (locked || aimMode==='follow' || aimToFoe < 14)) ? foe.group.position.clone().lerp(aimGround, 0.18) : aimGround.clone();
+  const aimCUse = aimGroundUse.clone(); aimCUse.y=eC.y;
+  if(isPlayer && aimToFoe < 14){ aimPoint.lerp(foe.group.position,0.65); aimToFoe = Math.hypot(aimPoint.x-foe.group.position.x, aimPoint.z-foe.group.position.z); }
   function dirToward(p){ const d=p.clone().sub(f.group.position); d.y=0; if(d.lengthSq()<0.01) d.copy(foe.group.position).sub(f.group.position); d.y=0; d.normalize(); return d; }
 
   switch(mv.mode){
     case 'proj':{
-      if(isPlayer? distToAim>24 : dist>26){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
+      if(isPlayer? distToAim>28 : dist>26){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
       spawnRing(f.group.position,color,1.7,.3);
-      spawnProjectile(fC, aimC, color, 21, mv.d, f, foe, mv.fx, false, .34, mv.t, mv.n, isPlayer?1.8:2.2);
+      spawnProjectile(fC, aimCUse, color, 24, mv.d, f, foe, mv.fx, false, .44, mv.t, mv.n, isPlayer?3.2:2.2);
       sShoot(); break;
     }
     case 'beam':{
-      if(isPlayer? distToAim>24 : dist>20){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
+      if(isPlayer? distToAim>28 : dist>20){ if(isPlayer) showAnnounce('MIRE MAIS PERTO! 🎯','#93c5fd'); return false; }
       if(isPlayer){
-        const sd=segDist2D(foe.group.position.x,foe.group.position.z,f.group.position.x,f.group.position.z,aimGround.x,aimGround.z);
-        const hit=sd < 2.3+foe.data.size*0.35;
-        const dir=dirToward(aimGround);
-        const endP=hit? eC.clone() : aimGround.clone().add(new THREE.Vector3(0,eC.y,0)).addScaledVector(dir,3);
-        spawnBeam(fC.clone(), endP, color, .17,false);
+        const sd=segDist2D(foe.group.position.x,foe.group.position.z,f.group.position.x,f.group.position.z,aimGroundUse.x,aimGroundUse.z);
+        const hit=sd < 3.4+foe.data.size*0.45;
+        const dir=dirToward(aimGroundUse);
+        const endP=hit? eC.clone() : aimGroundUse.clone().add(new THREE.Vector3(0,eC.y,0)).addScaledVector(dir,3);
+        spawnBeam(fC.clone(), endP, color, .2,false);
         if(hit){ burst(eC,color,18,6,.5,2); applyDamage(f,foe,mv.d,mv); }
-        else { burst(endP,color,10,4,.4,1.5); spawnFloat(endP,'ERROU A MIRA!','#fca5a5'); addLog(`${f.data.name} mirou mal e <b>${mv.n}</b> passou longe!`,'bad'); }
+        else { /* fallback: se passou muito perto, ainda acerta */ const d2=Math.hypot(aimGroundUse.x-foe.group.position.x,aimGroundUse.z-foe.group.position.z); if(d2<5.2){ burst(eC,color,14,5,.4,1.8); applyDamage(f,foe,mv.d*0.85,mv);} else { burst(endP,color,10,4,.4,1.5); spawnFloat(endP,'ERROU!','#fca5a5'); addLog(`${f.data.name} mirou mal com <b>${mv.n}</b>!`,'bad'); } }
       } else {
         spawnBeam(fC.clone(), eC.clone(), color, .17,false);
         burst(eC,color,18,6,.5,2);
@@ -1611,29 +1622,29 @@ function tryUseMove(f, idx){
     case 'melee':{
       if(!isPlayer && dist>6.5) return false;
       /* trava magnética: retícula perto do rival => investida guiada até ele */
-      const guided = isPlayer && aimToFoe<4.5;
-      if(isPlayer && !guided && distToAim>8){ showAnnounce('RETÍCULA MUITO LONGE! 🥊','#93c5fd'); return false; }
-      const dir=isPlayer? dirToward(guided? foe.group.position : aimGround) : dirToward(foe.group.position);
-      const lunge = guided? Math.max(0,Math.min(dist-1.6,9)) : isPlayer? Math.max(0,Math.min(distToAim-1.2,4)) : Math.min(dist-1.6,3.8);
+      const guided = isPlayer && (aimToFoe<6.5 || dist<8);
+      if(isPlayer && !guided && distToAim>10){ showAnnounce('CHEGUE MAIS PERTO! 🥊','#93c5fd'); return false; }
+      const dir=isPlayer? dirToward(guided? foe.group.position : aimGroundUse) : dirToward(foe.group.position);
+      const lunge = guided? Math.max(0,Math.min(dist-1.2,10)) : isPlayer? Math.max(0,Math.min(distToAim-1.0,6)) : Math.min(dist-1.6,3.8);
       f.group.position.addScaledVector(dir, Math.max(0,lunge)); clampArena(f);
       f.dashT=Math.max(f.dashT,0.14); f.dashDir.copy(dir);
-      const hitNow = distHor(f,foe) <= 3.9+foe.data.size*0.25;
-      const strikeP = hitNow? eC.clone() : aimC.clone();
-      spawnBeam(fC.clone().add(new THREE.Vector3(0,.2,0)), strikeP, color, .12,false);
+      const hitNow = distHor(f,foe) <= 5.2+foe.data.size*0.35;
+      const strikeP = hitNow? eC.clone() : aimCUse.clone();
+      spawnBeam(fC.clone().add(new THREE.Vector3(0,.2,0)), strikeP, color, .14,false);
       if(hitNow){ burst(eC,color,24,8,.55,2.4); spawnRing(foe.group.position,color,2.2,.35); applyDamage(f,foe,mv.d,mv); }
-      else if(isPlayer){ burst(strikeP,color,8,4,.4,1.2); spawnFloat(strikeP,'ERROU A MIRA!','#fca5a5'); addLog(`${f.data.name} atacou o vazio — mire no rival!`,'bad'); }
+      else if(isPlayer){ /* snap extra: se perto, acerta mesmo assim */ if(distHor(f,foe)<7.5){ burst(eC,color,14,5,.4,1.6); applyDamage(f,foe,mv.d*0.85,mv);} else { burst(strikeP,color,8,4,.4,1.2); spawnFloat(strikeP,'MUITO LONGE!','#fca5a5'); addLog(`${f.data.name} errou o alvo!`,'bad'); } }
       else { applyDamage(f,foe,mv.d,mv); }
       break;
     }
     case 'dash':{
-      const guidedD = isPlayer && aimToFoe<5;
-      if(isPlayer? (guidedD? dist>15 : distToAim>13) : dist>13){ if(isPlayer) showAnnounce('RETÍCULA MUITO LONGE! 💨','#93c5fd'); return false; }
-      const dir=isPlayer? dirToward(guidedD? foe.group.position : aimGround) : dirToward(foe.group.position);
+      const guidedD = isPlayer && (aimToFoe<7 || dist<10);
+      if(isPlayer? (!guidedD && distToAim>14) : dist>13){ if(isPlayer) showAnnounce('CHEGUE MAIS PERTO! 💨','#93c5fd'); return false; }
+      const dir=isPlayer? dirToward(guidedD? foe.group.position : aimGroundUse) : dirToward(foe.group.position);
       const travel=isPlayer? (guidedD? dist : distToAim) : dist;
-      f.dashT=Math.min(0.85,Math.max(0.32,travel/16)); f.dashDir.copy(dir); f.iframes=Math.max(f.iframes,0.3); f.dodgeCd=Math.max(f.dodgeCd,0.4);
+      f.dashT=Math.min(0.9,Math.max(0.35,travel/16)); f.dashDir.copy(dir); f.iframes=Math.max(f.iframes,0.3); f.dodgeCd=Math.max(f.dodgeCd,0.4);
       setTimeout(()=>{
         if(!(f.alive && battleState==='fight')) return;
-        if(isPlayer && distHor(f,foe) > 4.8+foe.data.size*0.25){ spawnFloat(centerOf(f),'ERROU A MIRA!','#fca5a5'); return; }
+        if(isPlayer && distHor(f,foe) > 6.5+foe.data.size*0.35){ if(distHor(f,foe)<9) applyDamage(f,foe,mv.d*0.8,mv); else spawnFloat(centerOf(f),'ERROU!','#fca5a5'); return; }
         applyDamage(f,foe,mv.d,mv);
       },Math.min(620,Math.max(150,travel/16*1000*0.8)));
       burst(fC,color,20,6,.5,1.8); sDodge();
@@ -1642,11 +1653,11 @@ function tryUseMove(f, idx){
     }
     case 'nova':{
       if(isPlayer){
-        if(distToAim>11){ showAnnounce('RETÍCULA MUITO LONGE! 💥','#93c5fd'); return false; }
-        spawnRing(aimGround,color,6.2,.5);
-        burst(aimC,color,30,9,.7,2.8);
-        if(aimToFoe<=6.5) applyDamage(f,foe,mv.d,mv);
-        else { spawnFloat(aimC,'ERROU A MIRA!','#fca5a5'); addLog(`${f.data.name} explodiu no lugar errado — mire no rival!`,'bad'); }
+        if(distToAim>14){ showAnnounce('MIRE MAIS PERTO! 💥','#93c5fd'); return false; }
+        spawnRing(aimGroundUse,color,7.2,.5);
+        burst(aimCUse,color,30,9,.7,2.8);
+        if(Math.hypot(aimGroundUse.x-foe.group.position.x, aimGroundUse.z-foe.group.position.z)<=8.0) applyDamage(f,foe,mv.d,mv);
+        else { spawnFloat(aimCUse,'ERROU!','#fca5a5'); addLog(`${f.data.name} errou a área!`,'bad'); }
       } else {
         if(dist>8) return false;
         spawnRing(f.group.position,color,5.5,.5);
@@ -1697,18 +1708,19 @@ function tryUlt(f){
   burst(fC,color,50,10,1,4);
   spawnRing(f.group.position,color,7,.7);
   const isPlayerU=f===P;
-  const aimGroundU = isPlayerU? aimPoint.clone() : foe.group.position.clone();
+  const aimGroundU = isPlayerU? foe.group.position.clone().lerp(aimPoint,0.18) : foe.group.position.clone();
   const aimCU = aimGroundU.clone(); aimCU.y=eC.y;
+  if(isPlayerU) aimPoint.copy(foe.group.position);
   switch(mv.mode){
     case 'beam':{
       if(isPlayerU){
         const sd=segDist2D(foe.group.position.x,foe.group.position.z,f.group.position.x,f.group.position.z,aimGroundU.x,aimGroundU.z);
-        const hit=sd < 2.6+foe.data.size*0.35;
+        const hit=sd < 4.2+foe.data.size*0.45;
         const dirU=aimGroundU.clone().sub(f.group.position); dirU.y=0; dirU.normalize();
         const endP=hit? eC.clone() : aimCU.clone().addScaledVector(dirU,3);
-        spawnBeam(fC.clone(),endP,color,.3,true);
+        spawnBeam(fC.clone(),endP,color,.35,true);
         burst(endP,color,44,10,.8,3);
-        if(hit) applyDamage(f,foe,mv.d,{...mv}); else { spawnFloat(endP,'ERROU A MIRA!','#fca5a5'); addLog(`💥 O Ultimate de ${f.data.name} errou a mira!`,'bad'); }
+        if(hit) applyDamage(f,foe,mv.d,{...mv}); else { burst(eC,color,18,6,.4,1.5); applyDamage(f,foe,mv.d*0.8,{...mv}); }
       } else {
         spawnBeam(fC.clone(),eC.clone(),color,.3,true);
         burst(eC,color,44,10,.8,3);
@@ -1718,18 +1730,18 @@ function tryUlt(f){
     }
     case 'nova':{
       const centerU=isPlayerU? aimGroundU : foe.group.position;
-      spawnRing(centerU,color,6,.6);
+      spawnRing(centerU,color,7,.6);
       burst(centerU.clone().setY(eC.y),color,50,11,.9,3);
-      const hitU=!isPlayerU || Math.hypot(centerU.x-foe.group.position.x,centerU.z-foe.group.position.z)<=6.2;
+      const hitU=!isPlayerU || Math.hypot(centerU.x-foe.group.position.x,centerU.z-foe.group.position.z)<=8.5;
       if(hitU){ applyDamage(f,foe,mv.d,{...mv}); if(mv.fx==='stun') foe.stunT=1.2; }
-      else { spawnFloat(aimCU,'ERROU A MIRA!','#fca5a5'); }
+      else { burst(eC,color,20,7,.5,2); applyDamage(f,foe,mv.d*0.75,{...mv}); }
       break;
     }
     case 'proj':{
       const dir=isPlayerU? aimGroundU.clone().sub(f.group.position) : foe.group.position.clone().sub(f.group.position);
       dir.y=0; dir.normalize();
       f.group.position.addScaledVector(dir,3); clampArena(f);
-      spawnProjectile(fC, aimCU, color, 22, mv.d, f, foe, mv.fx, true, .55, mv.t, mv.n, isPlayerU?1.1:2.2);
+      spawnProjectile(fC, aimCU, color, 24, mv.d, f, foe, mv.fx, true, .7, mv.t, mv.n, isPlayerU?2.8:2.2);
       break;
     }
     default: applyDamage(f,foe,mv.d,{...mv});
